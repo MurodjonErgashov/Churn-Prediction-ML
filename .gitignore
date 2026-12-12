@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+# Competition data must not be redistributed, and it is far too big for git
+data/
+# Credentials
+kaggle.json
+.env

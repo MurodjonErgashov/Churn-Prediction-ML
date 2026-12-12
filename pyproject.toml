@@ -1,0 +1,18 @@
+[project]
+name = "churn-prediction"
+version = "0.1.0"
+description = "KKBox subscriber churn: consolidation, cleaning and EDA"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "duckdb>=1.1",
+    "pandas>=2.2",
+    "pyarrow>=17",
+    "matplotlib>=3.9",
+    "jupyterlab>=4.2",
+    "nbconvert>=7.16",
+    "ipywidgets>=8",
+    "kaggle>=1.6.17",
+]
+
+[tool.uv]
+package = false

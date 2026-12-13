@@ -2,7 +2,7 @@
 
 Project 1 of the AI and ML roadmap. Predict which KKBox subscribers will not renew, explain why, and turn the scores into a retention action list.
 
-**Status:** data pipeline and EDA are built. Modelling is **not** started; section 5 is a proposal to discuss.
+**Status:** pipeline, EDA, features, models, decision layer and web report are built. All results so far come from **synthetic practice data**.
 
 ## 1. System view
 
@@ -17,11 +17,9 @@ flowchart LR
     G --> H[Explain<br/>SHAP]
     H --> I[Scoring job<br/>ranked list with reasons]
     I --> J[Dashboard<br/>expected revenue saved]
-    classDef todo stroke-dasharray:5 5
-    class F,G,H,I,J todo
 ```
 
-Solid boxes are built. Dashed boxes are planned.
+The "dashboard" is a static report, `app/index.html`. There is no live scoring service yet.
 
 ## 2. Stages
 
@@ -31,11 +29,11 @@ Solid boxes are built. Dashed boxes are planned.
 | 2 | Cleaning | What is impossible or duplicated, and what rule fixes it? | `notebooks/02` | built |
 | 3 | Churn definition and cut-off | What exactly do we predict, and when? | `notebooks/03` | built |
 | 4 | EDA | Who churns, and which signals look useful? | `notebooks/04` | built |
-| 5 | Feature engineering | Which numbers describe a user as of the cut-off? | `notebooks/05` | planned |
-| 6 | Modelling | Which model ranks churners best and gives honest probabilities? | `notebooks/06` | planned |
-| 7 | Threshold and business value | Who gets an offer? | `notebooks/07` | planned |
-| 8 | Explanation and scoring | Why is this user at risk? | job + table | planned |
-| 9 | Operations | Tracking (MLflow), API (FastAPI, Docker), monitoring | later | planned |
+| 5 | Feature engineering | Which numbers describe a user as of the cut-off? | `notebooks/05` | built |
+| 6 | Modelling | Which model ranks churners best and gives honest probabilities? | `notebooks/06` | built |
+| 7 | Decision and explanation | Who gets an offer, and why are they at risk? | `notebooks/07` | built |
+| 8 | Report | How is the result shown? | `scripts/build_app.py` | built |
+| 9 | Operations | Tracking (MLflow), API (FastAPI, Docker), monitoring | later | not built |
 
 ## 3. Data model
 
@@ -60,22 +58,22 @@ Two limits to remember:
 * Most users are in both cohorts. That matches real use (scoring known customers again), but the score says little about brand-new users.
 * With two cohorts there is one validation month and no untouched test month. Tuning many times on March will make its score optimistic. Option: build extra earlier cohorts (for example January 2017) from transactions, using the rule checked in notebook 03.
 
-## 5. Model plan (proposal, decide after EDA on real data)
+## 5. Models
 
-| order | model | why | role |
-|---|---|---|---|
-| 0 | Constant churn rate; simple rule "manual renewal = risk" | the floor any model must beat | reference |
-| 1 | Logistic regression | simple, readable coefficients, usually well calibrated | **baseline** |
-| 2 | LightGBM | handles missing values, categories and interactions; the roadmap notes the winning entry used gradient boosting | **main candidate** |
-| 3 | CatBoost | strong with categorical columns | optional comparison |
+| model | role |
+|---|---|
+| constant rate, and the rule "manual payer or just cancelled" | floor any model must beat |
+| logistic regression | **baseline** |
+| LightGBM (3 settings) | main candidate |
+| CatBoost | comparison |
 
-Not planned: deep networks (more work, rarely better on tables like this) and SMOTE (distorts probabilities; try class weights only if needed).
+* **Selection:** highest PR-AUC in 5-fold cross-validation on February; a simpler model wins if within 0.005. March is scored after the choice.
+* **Metrics:** PR-AUC (primary), log loss and calibration, ROC-AUC. Not accuracy.
+* **Threshold:** contact when `P(churn) > offer cost / (save rate x customer value)`. All three are assumptions; change them in notebook 07 or with the sliders in the report.
+* **Explanations:** SHAP contributions summed into five themes, because overlapping features make single contributions unstable.
+* **Not included:** deep networks, SMOTE, uplift modelling (needs an experiment with a control group).
 
-**Metrics:** PR-AUC (primary, compare against the churn rate), log loss and a calibration curve (are the probabilities true?), ROC-AUC (secondary). Not accuracy.
-
-**Threshold:** from money, not 0.5. Contact a user when
-`P(churn) × P(offer saves them) × customer value > offer cost`.
-The save rate and costs are business assumptions; this data cannot tell us them. Who *can be saved* (uplift) needs an experiment with a control group.
+Results are in `data/<mode>/gold/model/results.json` and the report.
 
 ## 6. Decisions you own
 
@@ -86,7 +84,7 @@ The save rate and costs are business assumptions; this data cannot tell us them.
 | validation split | train February, validate March | |
 | age range kept | 10 to 90 | |
 | exact duplicate payments | removed | |
-| threshold | not set | |
+| threshold | cost / (save rate x value), with assumed values 30 / 0.2 / 6 months of fee | |
 
 ## 7. Risk note
 * **Leakage:** features use data on or before the cut-off only; notebook 04 tests this for transactions and logs. `members` has no timestamp per attribute, so we cannot verify when profile values were entered.
@@ -98,7 +96,8 @@ The save rate and costs are business assumptions; this data cannot tell us them.
 
 ```
 data/{real,practice}/{raw,bronze,silver,gold}/   not in git
-notebooks/   01 to 04
-scripts/     download_data.py, make_practice_data.py
-src/         common.py (paths, checks, charts)
+notebooks/   01 to 07
+scripts/     download_data.py, make_practice_data.py, build_app.py, fix_lightgbm_mac.py
+src/         common.py (paths, checks, charts), model_utils.py (features, explanations)
+app/         template.html (source), index.html (generated, not in git)
 ```

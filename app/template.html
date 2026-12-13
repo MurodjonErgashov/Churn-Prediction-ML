@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Churn and retention report</title>
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--card:#fff;--ink:#191919;--ink2:#5f5f5f;--line:#e4e4e0;--blue:#257de0;--orange:#f47230;--aqua:#00b894;--yellow:#f2a600;--soft:#eef5fd;--warnbg:#fff4e0;--good:#00701a}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--ink2:#a3a3a3;--line:#2e2e2e;--blue:#338ced;--orange:#e76624;--aqua:#00a888;--yellow:#d28e05;--soft:#14263a;--warnbg:#332508;--good:#3ecb59}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px 60px}
+header{padding:28px 0 12px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:19px;margin:30px 0 6px}
+h3{font-size:14px;margin:0 0 2px}
+p{margin:6px 0 12px;max-width:72ch}
+.muted{color:var(--ink2)} .small{font-size:12.5px}
+.banner{background:var(--warnbg);border-left:4px solid var(--yellow);border-radius:6px;padding:10px 14px;margin:8px 0}
+nav{position:sticky;top:0;background:var(--bg);display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);z-index:5;padding-top:6px}
+nav a{padding:8px 14px;text-decoration:none;color:var(--ink2);border-bottom:3px solid transparent}
+nav a[aria-current=page]{color:var(--ink);border-color:var(--blue);font-weight:600}
+section{display:none} section.on{display:block}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.tile b{display:block;font-size:28px;line-height:1.2;margin:2px 0}
+svg{width:100%;height:auto;display:block;overflow:visible}
+svg text{fill:var(--ink2);font-size:11px} svg text.v{fill:var(--ink)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin:4px 0}
+.legend i{display:inline-block;width:12px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--ink2);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.pick{background:var(--soft)}
+.tag{display:inline-block;font-size:11.5px;border:1px solid var(--line);border-radius:20px;padding:0 8px;white-space:nowrap}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+.flow span{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px}
+.flow em{color:var(--ink2);font-style:normal}
+.controls{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+input[type=range]{width:100%;accent-color:var(--blue)}
+input[type=search]{width:100%;max-width:340px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:12px;display:none;z-index:20;white-space:pre-line;max-width:260px}
+details summary{cursor:pointer;color:var(--blue)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Who will not renew? Churn and retention report</h1>
+  <div class="muted small" id="sub"></div>
+  <div id="banner"></div>
+</header>
+<nav id="nav"></nav>
+<section id="overview"></section>
+<section id="data"></section>
+<section id="eda"></section>
+<section id="models"></section>
+<section id="result"></section>
+</div>
+<div id="tip"></div>
+<script type="application/json" id="payload">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('payload').textContent);
+const M = D.model, E = D.eda, R = D.decision, A = R.assumptions, CUR = A.currency;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (v, d=0) => Number(v).toLocaleString('en-US', {maximumFractionDigits:d, minimumFractionDigits:d});
+const pct = (v, d=1) => num(100*v, d) + '%';
+const money = v => (v<0?'−':'') + CUR + ' ' + num(Math.abs(v));
+const tip = t => `data-tip="${esc(t)}"`;
+const table = (head, rows, pick) => `<div class="scroll"><table><tr>${head.map(h=>`<th class="${h[1]||''}">${h[0]}</th>`).join('')}</tr>${rows.map((r,i)=>`<tr class="${pick===i?'pick':''}">${r.map((c,j)=>`<td class="${head[j][1]||''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
+const card = (title, body, note='') => `<div class="card"><h3>${title}</h3>${note?`<div class="muted small">${note}</div>`:''}${body}</div>`;
+const tile = (label, value, note) => `<div class="card tile"><span class="muted small">${label}</span><b>${value}</b><span class="muted small">${note}</span></div>`;
+
+function bars(rows, avg) {
+  const W=460, H=215, top=18, bottom=40, left=34;
+  const max = Math.max(avg, ...rows.map(r=>r.high))*1.12, y = v => top+(H-top-bottom)*(1-v/max);
+  const step=(W-left)/rows.length, bw=Math.min(52, step*0.6);
+  let s = [0, .5, 1].map(f=>`<line x1="${left}" x2="${W}" y1="${y(max*f)}" y2="${y(max*f)}" stroke="var(--line)"/><text x="${left-6}" y="${y(max*f)+4}" text-anchor="end">${num(max*f)}%</text>`).join('');
+  rows.forEach((r,i)=>{ const x=left+step*i+(step-bw)/2, c=x+bw/2, h=y(0)-y(r.pct), k=Math.min(4,h);
+    s += `<g ${tip(`${r.label}\nchurn ${num(r.pct,1)}% (95% range ${num(r.low,1)} to ${num(r.high,1)}%)\n${num(r.users)} users`)}>
+      <rect x="${left+step*i}" y="${top}" width="${step}" height="${H-top-bottom}" fill="transparent"/>
+      <path d="M${x} ${y(0)}V${y(r.pct)+k}q0 ${-k} ${k} ${-k}h${bw-2*k}q${k} 0 ${k} ${k}V${y(0)}z" fill="var(--blue)"/>
+      <path d="M${c} ${y(r.low)}V${y(r.high)}M${c-4} ${y(r.high)}h8M${c-4} ${y(r.low)}h8" stroke="var(--ink)" fill="none"/></g>
+      <text class="v" x="${c}" y="${y(r.high)-5}" text-anchor="middle">${num(r.pct,1)}%</text>
+      <text x="${c}" y="${H-bottom+15}" text-anchor="middle">${esc(r.label)}</text>
+      <text x="${c}" y="${H-bottom+28}" text-anchor="middle">n=${num(r.users)}</text>`; });
+  s += `<line x1="${left}" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="var(--ink2)" stroke-dasharray="4 3"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+
+function lines(series, {xmin, xmax, ymax, xlab, ylab, fx, fy, W=460, H=260, diag=false, dots=false, hline=null}) {
+  const l=44, b=34, t=10, r=8;
+  const X=v=>l+(W-l-r)*(v-xmin)/(xmax-xmin), Y=v=>t+(H-t-b)*(1-v/ymax);
+  let s='';
+  for (let i=0;i<=4;i++){ const v=ymax*i/4, u=xmin+(xmax-xmin)*i/4;
+    s+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l-6}" y="${Y(v)+4}" text-anchor="end">${fy(v)}</text><text x="${X(u)}" y="${H-b+15}" text-anchor="middle">${fx(u)}</text>`; }
+  if (diag) s+=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(Math.min(xmax,ymax))}" y2="${Y(Math.min(xmax,ymax))}" stroke="var(--ink2)" stroke-dasharray="4 3"/>`;
+  if (hline!==null) s+=`<line x1="${l}" x2="${W-r}" y1="${Y(hline)}" y2="${Y(hline)}" stroke="var(--ink2)" stroke-dasharray="4 3"/>`;
+  series.forEach(se=>{ s+=`<polyline fill="none" stroke="${se.color}" stroke-width="2" points="${se.x.map((x,i)=>`${X(x)},${Y(se.y[i])}`).join(' ')}"/>`;
+    se.x.forEach((x,i)=>{ const label=tip(`${se.name}\n${xlab}: ${fx(x)}\n${ylab}: ${fy(se.y[i])}`);
+      s+= dots ? `<circle cx="${X(x)}" cy="${Y(se.y[i])}" r="4.5" fill="${se.color}" stroke="var(--card)" stroke-width="2" ${label}/>`
+               : `<circle cx="${X(x)}" cy="${Y(se.y[i])}" r="6" fill="transparent" ${label}/>`; }); });
+  s+=`<text x="${(l+W)/2}" y="${H-2}" text-anchor="middle">${xlab}</text><text transform="translate(10 ${H/2}) rotate(-90)" text-anchor="middle">${ylab}</text>`;
+  const legend = series.length>1 ? `<div class="legend">${series.map(se=>`<span><i style="background:${se.color}"></i>${esc(se.name)}</span>`).join('')}</div>` : '';
+  return legend+`<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+
+function hbars(rows) {
+  const W=460, row=24, l=230, max=Math.max(...rows.map(r=>r.v));
+  return `<svg viewBox="0 0 ${W} ${rows.length*row}" role="img">${rows.map((r,i)=>{ const w=(W-l-50)*r.v/max;
+    return `<g ${tip(r.tip)}><rect x="0" y="${i*row}" width="${W}" height="${row}" fill="transparent"/><text class="v" x="${l-8}" y="${i*row+16}" text-anchor="end">${esc(r.label)}</text><rect x="${l}" y="${i*row+5}" width="${w}" height="14" rx="3" fill="var(--blue)"/><text x="${l+w+6}" y="${i*row+16}">${r.text}</text></g>`; }).join('')}</svg>`;
+}
+
+/* ---------- header ---------- */
+$('sub').textContent = `KKBox music subscriptions · trained on February 2017, tested on March 2017 · built ${D.built}`;
+if (D.mode!=='real') $('banner').innerHTML = `<div class="banner"><b>Practice data, not real results.</b> Every user and number here is synthetic, created to test the pipeline. Do not quote them. Download the KKBox files and rebuild to get real findings.</div>`;
+
+const win = M.test.find(r=>r.model===M.winner);
+const strat = Object.fromEntries(R.strategies.map(s=>[s.strategy,s]));
+const best = strat['Model at threshold'];
+
+/* ---------- overview ---------- */
+$('overview').innerHTML = `
+<div class="tiles">
+ ${tile('Users who churned in March', pct(M.test_churn), `${num(M.test_users)} memberships expiring`)}
+ ${tile('Winning model', esc(M.winner), `PR-AUC ${num(win.pr_auc,3)} (guessing would score ${num(M.test_churn,3)})`)}
+ ${tile('Users worth contacting', num(best.contacted), `${pct(best.precision,0)} of them really churned`)}
+ ${tile('Churners reached', pct(best.recall,0), `${num(best.churners_reached)} of all March churners`)}
+ ${tile('Expected value of the campaign', money(best.expected_value), 'depends on assumed offer cost and save rate')}
+</div>
+<h2>What this answers</h2>
+<p>A subscriber <b>churns</b> when they buy nothing within 30 days after their membership expires. At the end of each month the model ranks the people expiring next month, so a retention team can act before they leave.</p>
+<h2>How the result was produced</h2>
+<div class="flow"><span>7 raw files</span><em>→</em><span>Consolidate</span><em>→</em><span>Clean</span><em>→</em><span>Define churn and cut-off</span><em>→</em><span>Explore</span><em>→</em><span>${M.n_features} features</span><em>→</em><span>Compare models</span><em>→</em><span>Threshold and reasons</span></div>
+<p class="muted">The tabs follow the same order. The last one is the final result.</p>`;
+
+/* ---------- data ---------- */
+const count = k => D.checks.filter(c=>c.kind===k).length;
+$('data').innerHTML = `
+<h2>Raw files</h2>
+<div class="card">${table([['File'],['Rows','n']], D.data.files.map(f=>[esc(f.file), num(f.rows)]))}</div>
+<h2>Cleaning rules</h2>
+<p>Bad values become "missing" rather than being deleted. Nothing is averaged or filled in at this stage.</p>
+<div class="card">${table([['Problem found'],['Rule'],['Rows affected','n']], D.data.cleaning.map(c=>[esc(c.problem), esc(c.rule), num(c.rows)]))}</div>
+<h2>Tests run by the notebooks</h2>
+<p>${count('rule')} rules hold. Of the beliefs about the data, ${count('confirmed')} were confirmed and ${count('not')} were not.</p>
+<div class="card"><h3>Beliefs not confirmed</h3>${table([['Statement'],['Notebook']], D.checks.filter(c=>c.kind==='not').map(c=>[esc(c.text), esc(c.notebook)]))}
+<details><summary>Show all ${D.checks.length} test results</summary>${table([['Result'],['Statement'],['Notebook']], D.checks.map(c=>[`<span class="tag">${{rule:'✓ rule holds',confirmed:'✓ confirmed',not:'✗ not confirmed'}[c.kind]}</span>`, esc(c.text), esc(c.notebook)]))}</details></div>`;
+
+/* ---------- eda ---------- */
+$('eda').innerHTML = `
+<h2>Who churns?</h2>
+<p>February cohort, ${num(E.users)} users, ${pct(E.churn)} churned. Bars show the churn rate, thin lines the 95% uncertainty, the dashed line the average. A difference between groups is not proof of a cause.</p>
+<div class="grid">${E.charts.map(c=>card(esc(c.title), bars(c.rows, 100*E.churn), esc(c.note))).join('')}</div>
+<h2>Listening fades before people leave</h2>
+<div class="card">${lines([{name:'stayed',color:'var(--blue)',x:E.daily.day,y:E.daily.stayed},{name:'churned',color:'var(--orange)',x:E.daily.day,y:E.daily.churned}],
+  {xmin:-59,xmax:0,ymax:Math.ceil(Math.max(...E.daily.stayed,...E.daily.churned)/20)*20,xlab:'days before cut-off',ylab:'% listening that day',fx:v=>num(v),fy:v=>num(v)+'%',W:1000,H:260})}</div>
+<h2>Strongest single signals</h2>
+<p>How well each number separates churners from stayers on its own. 0 is no better than chance, 100 is perfect.</p>
+<div class="card" style="max-width:640px">${hbars(E.signal.map(s=>({label:s.label, v:Math.abs(s.auc-.5)*200, text:num(Math.abs(s.auc-.5)*200), tip:`${s.label}\nsingle-feature AUC ${num(s.auc,3)}\n${s.auc>.5?'higher':'lower'} value goes with more churn`})))}</div>`;
+
+/* ---------- models ---------- */
+const colors = ['var(--yellow)','var(--blue)','var(--orange)','var(--aqua)'];
+const names = Object.keys(M.curves);
+const cv = Object.fromEntries(M.cv.map(r=>[r.model,r]));
+const lgbm = M.test.find(r=>r.model===M.best_lgb), logi = M.test.find(r=>r.model==='Logistic regression');
+const verdict = M.bootstrap.low>0 ? `clearly better than ${esc(M.bootstrap.reference)}` : `not clearly better than ${esc(M.bootstrap.reference)}: the 95% range of the difference (${num(M.bootstrap.low,3)} to ${num(M.bootstrap.high,3)}) includes zero`;
+const top1 = M.test.reduce((a,b)=>b.pr_auc>a.pr_auc?b:a);
+const later = top1.model!==M.winner ? ` <b>${esc(top1.model)}</b> scored highest on March (${num(top1.pr_auc,3)}). The winner was not switched: choosing a model after seeing the test month would make its score optimistic.` : '';
+const calmax = Math.ceil(Math.max(...M.calibration.flatMap(r=>[r.predicted,r.actual]))*10)/10;
+$('models').innerHTML = `
+<h2>Model comparison</h2>
+<p>The winner was chosen by cross-validation on February, before March was looked at. A simpler model wins if it is within 0.005 PR-AUC of the best. <b>PR-AUC</b>: quality of the top of the ranked list, higher is better. <b>Log loss</b>: honesty of the probabilities, lower is better.</p>
+<div class="card">${table([['Model'],['PR-AUC, Feb cross-validation','n'],['PR-AUC, March test','n'],['Log loss, March','n'],['ROC-AUC, March','n']],
+ M.test.map(r=>{const c=cv[r.model]||{}; return [esc(r.model)+(r.model===M.winner?' <span class="tag">winner</span>':''), c.pr_auc===undefined?'–':num(c.pr_auc,3), num(r.pr_auc,3), num(r.log_loss,3), num(r.roc_auc,3)];}), M.test.findIndex(r=>r.model===M.winner))}</div>
+<p><b>${esc(M.winner)}</b> is ${verdict}. ${lgbm.pr_auc>logi.pr_auc?'LightGBM beat the logistic baseline on March.':'LightGBM did <b>not</b> beat the logistic baseline on March, so the roadmap goal for this project is not met on this data.'}${later}</p>
+<div class="grid">
+ ${card('Precision against recall, March', lines(names.map((n,i)=>({name:n,color:colors[i],x:M.curves[n].recall,y:M.curves[n].precision})),{xmin:0,xmax:1,ymax:1,xlab:'share of churners caught',ylab:'precision',fx:v=>pct(v,0),fy:v=>pct(v,0),hline:M.test_churn}),'Dashed line: contacting people at random.')}
+ ${card('Calibration: does 20% mean 20%?', lines([{name:M.winner,color:'var(--blue)',x:M.calibration.map(r=>r.predicted),y:M.calibration.map(r=>r.actual)}],{xmin:0,xmax:calmax,ymax:calmax,xlab:'predicted risk',ylab:'actual churn',fx:v=>pct(v,0),fy:v=>pct(v,0),diag:true,dots:true}),'Ten equal-sized groups. On the dashed line is perfect.')}
+</div>
+<h2>Is the pipeline honest?</h2>
+<div class="tiles">
+ ${tile('Normal score', num(M.leakage.honest,3), 'PR-AUC, cross-validation')}
+ ${tile('With one feature from the future', num(M.leakage.leaky,3), 'what leakage looks like')}
+ ${tile('With shuffled labels', num(M.leakage.shuffled,3), `should be near ${num(M.leakage.floor,3)}`)}
+</div>
+<h2>Quality by group</h2>
+<div class="card">${table([['Group'],['Value'],['Users','n'],['Actual churn','n'],['Predicted','n'],['ROC-AUC','n']], M.fairness.map(f=>[esc(f.group),esc(f.value),num(f.users),num(f.churn_pct,1)+'%',num(f.predicted_pct,1)+'%',num(f.roc_auc,3)]))}</div>`;
+
+/* ---------- final result ---------- */
+$('result').innerHTML = `
+<h2>Final result: whom to contact</h2>
+<p>Contacting someone pays off when <b>risk × save rate × customer value &gt; offer cost</b>. The last three are business assumptions, not facts from the data. Move them and watch the answer change.</p>
+<div class="card"><div class="controls">
+ <label class="small">Customer value if retained: <b id="vv"></b><input type="range" id="v" min="100" max="3000" step="2"></label>
+ <label class="small">Chance an offer saves a churner: <b id="sv"></b><input type="range" id="s" min="0.02" max="0.6" step="0.01"></label>
+ <label class="small">Cost of one offer: <b id="cv_"></b><input type="range" id="c" min="5" max="200" step="5"></label>
+</div></div>
+<div class="tiles" id="sim"></div>
+<p class="muted small">The sliders group risk scores in steps of 0.1%, so their totals can differ very slightly from the table below.</p>
+<h2>Strategies at the starting assumptions</h2>
+<div class="card">${table([['Strategy'],['Contacted','n'],['Churners reached','n'],['Precision','n'],['Recall','n'],['Expected value','n']], R.strategies.map(s=>[esc(s.strategy),num(s.contacted),num(s.churners_reached),pct(s.precision),pct(s.recall),money(s.expected_value)]), 3)}</div>
+<h2>Why people are at risk</h2>
+<p>Themes ordered by how strongly they move the model's score. Each compares the riskiest 10% of users with everyone. These describe the model, not proven causes.</p>
+<div class="grid">${R.drivers.map((d,i)=>card(`${i+1}. ${esc(d.theme)}`, table([['Fact'],['Riskiest 10%','n'],['Everyone','n']], d.facts.map(f=>[esc(f.label), f.percent?pct(f.high_risk,0):num(f.high_risk,1), f.percent?pct(f.everyone,0):num(f.everyone,1)])))).join('')}</div>
+<h2>Retention list</h2>
+<p>The ${num(R.list.length)} highest-risk of ${num(R.listed)} users above the starting threshold. "Outcome" is known only because this month is in the past.</p>
+<input type="search" id="q" placeholder="Filter by user id, reason or outcome" aria-label="Filter the retention list">
+<div class="card" id="list" style="margin-top:10px"></div>`;
+
+function simulate() {
+  const v=+$('v').value, s=+$('s').value, c=+$('c').value, t=c/(s*v);
+  $('vv').textContent=money(v); $('sv').textContent=pct(s,0); $('cv_').textContent=money(c);
+  let n=0, k=0, all=0;
+  R.hist.users.forEach((u,i)=>{ all+=R.hist.churners[i]; if ((i+0.5)/1000 > t) { n+=u; k+=R.hist.churners[i]; } });
+  const value = k*s*v - n*c;
+  $('sim').innerHTML = tile('Contact when risk is above', t>=1?'never':pct(t), 'break-even point')
+    + tile('Users to contact', num(n), `${pct(n/M.test_users)} of everyone expiring`)
+    + tile('Churners reached', pct(all?k/all:0,0), `precision ${pct(n?k/n:0,0)}`)
+    + tile('Expected value', money(value), value>0?'campaign pays off':'do not run it');
+}
+[['v',A.value],['s',A.save_rate],['c',A.offer_cost]].forEach(([id,x])=>{ const el=$(id); el.value=x; el.addEventListener('input',simulate); });
+simulate();
+
+function list() {
+  const q=$('q').value.trim().toLowerCase();
+  const rows=R.list.filter(r=>!q || [r.msno, r.actually_churned?'churned':'stayed', ...r.reasons.map(x=>x.theme+' '+x.fact)].join(' ').toLowerCase().includes(q));
+  $('list').innerHTML = table([['#','n'],['User'],['Risk','n'],['Expected value','n'],['Main reasons'],['Outcome']], rows.slice(0,50).map(r=>[r.rank, `<span title="${esc(r.msno)}">${esc(r.msno.slice(0,10))}…</span>`, pct(r.risk), money(r.value), r.reasons.map(x=>`<b>${esc(x.theme)}</b>: ${esc(x.fact)}`).join('<br>'), r.actually_churned?'churned':'stayed']))
+    + `<div class="muted small">Showing ${Math.min(50,rows.length)} of ${rows.length} matches.</div>`;
+}
+$('q').addEventListener('input',list); list();
+
+/* ---------- tabs and tooltip ---------- */
+const TABS=[['overview','Overview'],['data','1 · Data'],['eda','2 · Exploration'],['models','3 · Models'],['result','4 · Final result']];
+$('nav').innerHTML=TABS.map(([id,t])=>`<a href="#/${id}">${t}</a>`).join('');
+function route(){ const h=location.hash.slice(2); const cur=TABS.some(t=>t[0]===h)?h:'overview';
+  TABS.forEach(([id])=>$(id).classList.toggle('on',id===cur));
+  document.querySelectorAll('nav a').forEach(a=>a.hash==='#/'+cur?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')); }
+addEventListener('hashchange',()=>{route(); scrollTo(0,0);}); route();
+const T=$('tip');
+addEventListener('mousemove',e=>{ const el=e.target.closest&&e.target.closest('[data-tip]');
+  if(!el){T.style.display='none';return;} T.textContent=el.dataset.tip; T.style.display='block';
+  T.style.left=Math.min(e.clientX+12,innerWidth-T.offsetWidth-8)+'px'; T.style.top=(e.clientY+14)+'px'; });
+</script>
+</body>
+</html>
